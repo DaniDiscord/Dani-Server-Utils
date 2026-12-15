@@ -1,6 +1,11 @@
-import { CanvasRenderingContext2D, createCanvas, loadImage } from "canvas";
+import { CanvasRenderingContext2D, createCanvas, loadImage, registerFont } from "canvas";
 
 import { parse } from "twemoji-parser";
+
+registerFont("Fonts/DarumaDropOne-Regular.ttf", {
+  family: "DarumaDropOne",
+});
+
 
 export interface IGenerateXpCardProps {
   username: string;
@@ -9,6 +14,7 @@ export interface IGenerateXpCardProps {
   xp: number;
   xpNeeded: number;
   rank: number;
+  cardDesign: string;
 }
 
 const levelGradients: { minLevel: number; left: string; right: string }[] = [
@@ -40,10 +46,13 @@ export async function generateXpCard({
   xp,
   xpNeeded,
   rank,
+  cardDesign,
+
+
 }: IGenerateXpCardProps) {
-  const padding = 20;
-  const width = 1200 + padding * 2;
-  const height = 300 + padding * 2;
+const padding = cardDesign === "nature" ? 20 : 20;
+const width = cardDesign === "nature" ? 1244 : 1240;
+const height = cardDesign === "nature" ? 344 : 340;
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext("2d");
   const cornerRadius = 30;
@@ -53,9 +62,16 @@ export async function generateXpCard({
 
   ctx.translate(padding, padding);
 
+if (cardDesign === "nature") {
+  ctx.imageSmoothingEnabled = false;
+  console.log("CARD DESIGN:", cardDesign);
+  const natureBackground = await loadImage("img/Nature_card/Nature_Background.png");
+  ctx.drawImage(natureBackground, 0, 0);
+} else {
   ctx.fillStyle = "#121317";
   drawRoundedRect(ctx, 0, 0, 1200, 300, cornerRadius);
   ctx.fill();
+}
 
   ctx.lineWidth = 6;
   const { left, right } = getGradientForLevel(level);
@@ -81,56 +97,73 @@ export async function generateXpCard({
     avatar = await loadImage("https://cdn.discordapp.com/embed/avatars/0.png");
   }
 
-  const avatarX = 40;
-  const avatarY = 25;
-  const avatarSize = 250;
+  const avatarX = cardDesign === "nature" ? 24 : 40;
+  const avatarY = cardDesign === "nature" ? 26 : 25;
+  const avatarSize = cardDesign === "nature" ? 256 : 250;
 
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(
-    avatarX + avatarSize / 2,
-    avatarY + avatarSize / 2,
-    avatarSize / 2,
-    0,
-    Math.PI * 2,
-    true,
-  );
-  ctx.closePath();
+  if (cardDesign === "nature") {
+    drawRoundedRect(ctx, avatarX, avatarY, avatarSize, avatarSize, 8);
+  } else {
+    ctx.beginPath();
+    ctx.arc(
+      avatarX + avatarSize / 2,
+      avatarY + avatarSize / 2,
+      avatarSize / 2,
+      0,
+      Math.PI * 2,
+      true,
+    );
+    ctx.closePath();
+  }
+
   ctx.clip();
+  if (cardDesign === "nature") {
+    ctx.imageSmoothingEnabled = false;
+  }
   ctx.drawImage(avatar, avatarX, avatarY, avatarSize, avatarSize);
   ctx.restore();
 
-  ctx.beginPath();
-  ctx.arc(
-    avatarX + avatarSize / 2,
-    avatarY + avatarSize / 2,
-    avatarSize / 2 + 3,
-    0,
-    Math.PI * 2,
-    true,
-  );
-  ctx.strokeStyle = "#2d2e2e";
-  ctx.lineWidth = 10;
-  ctx.stroke();
+  if (cardDesign === "nature") {
+    ctx.imageSmoothingEnabled = false;
+    const pfpBorder = await loadImage("img/Nature_card/Nature_PFP_Border.png");
+    ctx.drawImage(pfpBorder, 0, 0);
+  }
+
+
+  if (cardDesign !== "nature") {
+    ctx.beginPath();
+    ctx.arc(
+      avatarX + avatarSize / 2,
+      avatarY + avatarSize / 2,
+      avatarSize / 2 + 3,
+      0,
+      Math.PI * 2,
+      true,
+    );
+    ctx.strokeStyle = "#2d2e2e";
+    ctx.lineWidth = 10;
+    ctx.stroke();
+  }
 
   // Username
   const usernameX = 325;
   const nameY = 100;
 
-  await drawTextWithEmojis(ctx, username, usernameX, nameY, 36);
+  await drawTextWithEmojis(ctx, username, usernameX, nameY, 36, "#ffffff", cardDesign);
 
   // Role Icon
   const nearestRole = Math.floor(level / 5) * 5;
   if (nearestRole >= 5 && nearestRole <= 50) {
     try {
-      const roleIcon = await loadImage(`img/role_${nearestRole}.png`);
-      const iconSize = 80;
+      const roleIcon = await loadImage(cardDesign === "nature"? `img/Nature_card/Levels/role_${nearestRole}.png`: `img/role_${nearestRole}.png`);
+      const iconSize = cardDesign === "nature" ? 90 : 80;
       const iconMargin = 25;
 
       ctx.drawImage(
         roleIcon,
         ctx.measureText(username).width + iconMargin + usernameX,
-        50,
+        cardDesign === "nature" ? nameY - 90: 50,
         iconSize,
         iconSize,
       );
@@ -140,23 +173,50 @@ export async function generateXpCard({
   }
 
   // Level
-  ctx.font = "bold 44px Liberation Sans";
-  ctx.fillStyle = right;
-  ctx.fillText(`Level: ${level}`, usernameX + 2, nameY + 55);
+  ctx.font = cardDesign === "nature"
+  ? "44px DarumaDropOne"
+  : "bold 44px Liberation Sans";
+
+  ctx.fillStyle = cardDesign === "nature" ? "#ffffff" : right;
+  ctx.fillText(`Level: ${level}`,usernameX + 2,nameY + (cardDesign === "nature" ? 15 : 55));
 
   // Rank
-  ctx.font = "bold 52px Liberation Sans";
+  ctx.font = cardDesign === "nature"
+  ? "52px DarumaDropOne"
+  : "bold 52px Liberation Sans";
+
   ctx.fillStyle = "#c3d4d0";
-  const rankText = `Rank #${rank}`;
+  const rankText = cardDesign === "nature" ? `#${rank}` : `Rank #${rank}`;
   const textMetrics = ctx.measureText(rankText);
   ctx.fillText(rankText, width - textMetrics.width - 80, 80);
 
-  // XP bar
-  const barX = 325;
-  const barY = 180;
-  const barWidth = 600;
-  const barHeight = 45;
+    // XP bar
+  const barX = cardDesign === "nature" ? 329 : 325;
+  const barY = cardDesign === "nature" ? 147 : 180;
+  const barWidth = cardDesign === "nature" ? 601 : 600;
+  const barHeight = cardDesign === "nature" ? 66 : 45;
   const progress = Math.max(0.02, Math.min(xp / xpNeeded, 1));
+
+  if (cardDesign === "nature") {
+    const barBackground = await loadImage(
+      "img/Nature_card/XP_Bar_Background.png",
+    );
+
+    const barFilled = await loadImage(
+      "img/Nature_card/XP_Bar_Filled.png",
+    );
+
+    ctx.drawImage(barBackground, barX, barY, barWidth, barHeight);
+    const progressWidth = Math.max(40, barWidth * progress);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(barX, barY, progressWidth, barHeight);
+    ctx.clip();
+    ctx.drawImage(barFilled, barX, barY, barWidth, barHeight);
+    ctx.restore();
+  } else {
+
+
   ctx.fillStyle = "#23272A";
   drawRoundedRect(ctx, barX, barY, barWidth, barHeight, 20);
   ctx.fill();
@@ -181,9 +241,16 @@ export async function generateXpCard({
   ctx.lineWidth = 2;
   drawRoundedRect(ctx, barX, barY, barWidth, barHeight, 20);
   ctx.stroke();
+  }
 
-  ctx.fillStyle = progress > 0.3 ? "#000000" : "#ffffff";
-  ctx.font = "bold 24px Arial";
+ ctx.fillStyle = cardDesign === "nature"
+  ? "#ffffff"
+  : progress > 0.3 ? "#000000" : "#ffffff";
+  
+  ctx.font = cardDesign === "nature"
+  ? "24px DarumaDropOne"
+  : "bold 24px Arial";
+
   const xpText = `${xp.toLocaleString()} / ${xpNeeded.toLocaleString()} XP`;
   const metric = ctx.measureText(xpText);
   const textX = progress > 0.4 ? barX + 15 : barX + barWidth - metric.width - 15;
@@ -222,9 +289,22 @@ export async function drawTextWithEmojis(
   y: number,
   fontSize: number = 36,
   color: string = "#ffffff",
+  cardDesign: string = "default",
 ) {
-  ctx.font = `bold ${fontSize}px Liberation Sans`;
+
+  if (cardDesign === "nature") {
+   fontSize = 42;
+  }
+
+
+
+  ctx.font = `bold ${fontSize}px ${cardDesign === "nature" ? "DarumaDropOne" : "Liberation Sans"}`;
   ctx.textBaseline = "alphabetic";
+
+
+  if (cardDesign === "nature") {
+    y -= 26;
+  }
 
   let cursorX = x;
 

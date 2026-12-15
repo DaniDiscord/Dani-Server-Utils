@@ -14,6 +14,7 @@ RUN bun install
 COPY lib/ ./lib/
 COPY src/ ./src/
 COPY img/ ./img/
+COPY Fonts/ ./Fonts/
 COPY .env ./
 
 COPY tsconfig.json ./
