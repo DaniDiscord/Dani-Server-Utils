@@ -92,17 +92,17 @@ interface RawName {
 export interface IName extends RawName, Document {}
 
 /* AUTOSLOW */
-interface RawAutoSlow {
-  channelId: string;
-  targetMsgsPerSec: number;
+export interface AutoSlowSettings {
   min: number;
   max: number;
-  minChange: number;
-  minChangeRate: number;
+  targetMsgsPerSec: number;
+  maxMsgsPerSec: number;
   enabled: boolean;
 }
 
-export interface IAutoSlow extends RawAutoSlow, Document {}
+export interface IAutoSlow extends AutoSlowSettings, Document {
+  channelId: string;
+}
 
 /* EMOJI SUGGESTIONS */
 interface RawEmojiSuggestions {

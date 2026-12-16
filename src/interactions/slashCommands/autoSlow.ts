@@ -1,5 +1,4 @@
 import {
-  APIEmbedField,
   ApplicationCommandOptionType,
   ApplicationCommandType,
   ChatInputCommandInteraction,
@@ -7,7 +6,11 @@ import {
   PermissionsBitField,
 } from "discord.js";
 
-import { AutoSlowModel } from "models/AutoSlow";
+import {
+  AutoSlowModel,
+  DEFAULT_MAX_FREQUENCY,
+  DEFAULT_MIN_FREQUENCY,
+} from "models/AutoSlow";
 import { AutoSlowUtility } from "../../utilities/autoSlow";
 import { CustomApplicationCommand } from "lib/core/command";
 import DefaultClientUtilities from "lib/util/defaultUtilities";
@@ -16,9 +19,8 @@ import { PermissionLevels } from "types/commands";
 
 const MIN = "min";
 const MAX = "max";
-const FREQUENCY = "frequency";
-const MAX_CHANGE = "maxchange";
-const RATE_OF_CHANGE = "rateofchange";
+const MIN_FREQUENCY = "minfrequency";
+const MAX_FREQUENCY = "maxfrequency";
 const ENABLED = "enabled";
 
 const CONFIG = "config";
@@ -41,31 +43,26 @@ export default class AutoSlow extends CustomApplicationCommand {
             {
               name: MIN,
               description: "Minimum value for slow mode (1 second at least)",
-              type: ApplicationCommandOptionType.Number,
+              type: ApplicationCommandOptionType.Integer,
               min_value: 1,
+              max_value: 21600,
             },
             {
               name: MAX,
-              description: "Maximum value for slow mode",
-              type: ApplicationCommandOptionType.Number,
+              description: "Maximum slowmode in seconds (suggested: 300)",
+              type: ApplicationCommandOptionType.Integer,
+              min_value: 1,
+              max_value: 21600,
             },
             {
-              name: FREQUENCY,
-              description: "Chat message frequency (suggested: 0.25)",
-              type: ApplicationCommandOptionType.Number,
-              min_value: 0,
-            },
-            {
-              name: MAX_CHANGE,
-              description:
-                "The default maximum amount slowmode is allowed to change by. (suggested: 5)",
+              name: MIN_FREQUENCY,
+              description: `Messages/sec at or below which minimum slowmode applies (default: ${DEFAULT_MIN_FREQUENCY})`,
               type: ApplicationCommandOptionType.Number,
               min_value: 0,
             },
             {
-              name: RATE_OF_CHANGE,
-              description:
-                "The amount slowmode is allowed to change, proportional to current slow mode. (suggested: 2)",
+              name: MAX_FREQUENCY,
+              description: `Messages/sec at or above which maximum slowmode applies (default: ${DEFAULT_MAX_FREQUENCY})`,
               type: ApplicationCommandOptionType.Number,
               min_value: 0,
             },
@@ -95,19 +92,16 @@ export default class AutoSlow extends CustomApplicationCommand {
     });
   }
   getParamsForEmbed(autoSlow: AutoSlowUtility) {
-    const min = Math.floor(autoSlow.minSlow);
-    const max = Math.floor(autoSlow.maxSlow);
-    const freq = autoSlow.targetMsgsPerSec.toFixed(2);
-    const minChange = autoSlow.minAbsoluteChange.toFixed(2);
-    const rateOfChange = (autoSlow.minChangeRate * 100).toFixed(0);
-    const enabled = autoSlow.enabled ? "enabled" : "disabled";
     return [
-      { name: "min", value: `${min}s` },
-      { name: "max", value: `${max}s` },
-      { name: "freq", value: `${freq} msg/s` },
-      { name: "min change", value: `${minChange}s` },
-      { name: "min rate of change", value: `${rateOfChange}%` },
-      { name: "state", value: enabled },
+      {
+        name: "Minimum slowmode",
+        value: `${autoSlow.minSlow}s at or below ${autoSlow.minMsgsPerSec} msg/s`,
+      },
+      {
+        name: "Maximum slowmode",
+        value: `${autoSlow.maxSlow}s at or above ${autoSlow.maxMsgsPerSec} msg/s`,
+      },
+      { name: "State", value: autoSlow.enabled ? "enabled" : "disabled" },
     ];
   }
 
@@ -123,13 +117,6 @@ export default class AutoSlow extends CustomApplicationCommand {
 
     const currentAutoSlow = await AutoSlowUtility.getAutoSlow(interaction.channelId);
 
-    const commandMin = interaction.options.getNumber(MIN);
-    const commandMax = interaction.options.getNumber(MAX);
-    const commandFreq = interaction.options.getNumber(FREQUENCY);
-    const commandMinChange = interaction.options.getNumber(MAX_CHANGE);
-    const commandRateOfChange = interaction.options.getNumber(RATE_OF_CHANGE);
-    const commandEnabled = interaction.options.getBoolean(ENABLED);
-
     if (subCommand === GET) {
       if (!currentAutoSlow) {
         return interaction.reply({
@@ -140,7 +127,7 @@ export default class AutoSlow extends CustomApplicationCommand {
           ],
         });
       }
-      let params: APIEmbedField[] = this.getParamsForEmbed(currentAutoSlow);
+      const params = this.getParamsForEmbed(currentAutoSlow);
       const embed = DefaultClientUtilities.generateEmbed("general", {
         title: "Autoslow Parameters",
       }).addFields(params);
@@ -150,26 +137,29 @@ export default class AutoSlow extends CustomApplicationCommand {
       });
     }
 
-    const min = commandMin ?? currentAutoSlow?.minSlow;
-    const max = commandMax ?? currentAutoSlow?.maxSlow;
-    const freq = commandFreq ?? currentAutoSlow?.targetMsgsPerSec;
-    const minChange = commandMinChange ?? currentAutoSlow?.minAbsoluteChange;
-    const minChangeRate = commandRateOfChange ?? currentAutoSlow?.minChangeRate;
-    const enabled = commandEnabled ?? currentAutoSlow?.enabled;
+    const min = interaction.options.getInteger(MIN) ?? currentAutoSlow?.minSlow;
+    const max = interaction.options.getInteger(MAX) ?? currentAutoSlow?.maxSlow;
+    const minFrequency =
+      interaction.options.getNumber(MIN_FREQUENCY) ??
+      currentAutoSlow?.minMsgsPerSec ??
+      DEFAULT_MIN_FREQUENCY;
+    const maxFrequency =
+      interaction.options.getNumber(MAX_FREQUENCY) ??
+      currentAutoSlow?.maxMsgsPerSec ??
+      DEFAULT_MAX_FREQUENCY;
+    const enabled = interaction.options.getBoolean(ENABLED) ?? currentAutoSlow?.enabled;
 
     if (
       !interaction.channelId ||
       min === undefined ||
       max === undefined ||
-      freq === undefined ||
-      minChange === undefined ||
-      minChangeRate === undefined ||
       enabled === undefined
     ) {
       await interaction.reply({
         embeds: [
           DefaultClientUtilities.generateEmbed("error", {
             title: "Missing parameters",
+            description: "Set min, max and enabled when configuring a new channel.",
           }),
         ],
         flags: MessageFlags.Ephemeral,
@@ -177,12 +167,13 @@ export default class AutoSlow extends CustomApplicationCommand {
       return;
     }
 
-    if (minChange < 0.5 && min * minChangeRate < 0.5) {
+    if (min > max || minFrequency >= maxFrequency) {
       await interaction.reply({
         embeds: [
           DefaultClientUtilities.generateEmbed("error", {
-            title: "Values Too Small",
-            description: "Minimum Change and Change Rate is too small.",
+            title: "Invalid autoslow range",
+            description:
+              "Min cannot exceed max, and minfrequency must be below maxfrequency.",
           }),
         ],
         flags: MessageFlags.Ephemeral,
@@ -190,19 +181,22 @@ export default class AutoSlow extends CustomApplicationCommand {
       return;
     }
 
-    const autoSlow = await this.addAutoSlow(
-      interaction.channelId,
+    const settings = {
       min,
       max,
-      freq,
-      minChange,
-      minChangeRate,
+      targetMsgsPerSec: minFrequency,
+      maxMsgsPerSec: maxFrequency,
       enabled,
-    );
-
+    };
+    await AutoSlowModel.findOneAndUpdate({ channelId: interaction.channelId }, settings, {
+      upsert: true,
+    });
+    const autoSlow = currentAutoSlow ?? new AutoSlowUtility();
+    autoSlow.setAutoSlowParams(settings);
+    AutoSlowUtility.add(interaction.channelId, autoSlow);
     const params = this.getParamsForEmbed(autoSlow);
 
-    return await interaction.reply({
+    return interaction.reply({
       embeds: [
         DefaultClientUtilities.generateEmbed("success", {
           title: "Slow Mode Setup Successful",
@@ -211,54 +205,8 @@ export default class AutoSlow extends CustomApplicationCommand {
       ],
       flags: MessageFlags.Ephemeral,
     });
-
-    return;
   }
 
-  /**
-   * Adds autoslow data to given channel and DB.
-   * @param channelId The id of the channel to add autoslow to
-   * @param min The minimum seconds autoslow should use
-   * @param max The maximum seconds autoslow should use
-   * @param targetMsgsPerSec The frequency of messages
-   * @param minChange The lowest change
-   * @param minChangeRate How many times it should change
-   * @param enabled Whether auto slow is enabled
-   * @returns Promise\<AutoslowUtility\>
-   */
-  private async addAutoSlow(
-    channelId: string,
-    min: number,
-    max: number,
-    targetMsgsPerSec: number,
-    minChange: number,
-    minChangeRate: number,
-    enabled: boolean,
-  ) {
-    let autoSlow = AutoSlowUtility.cache.get(channelId);
-
-    if (!autoSlow) {
-      autoSlow = new AutoSlowUtility();
-      AutoSlowUtility.cache.set(channelId, autoSlow);
-    }
-
-    autoSlow.setAutoSlowParams(
-      min,
-      max,
-      targetMsgsPerSec,
-      minChange,
-      minChangeRate,
-      enabled,
-    );
-
-    await AutoSlowModel.findOneAndUpdate(
-      { channelId },
-      { min, max, targetMsgsPerSec, minChange, minChangeRate, enabled },
-      { upsert: true, new: true },
-    );
-
-    return autoSlow;
-  }
   /**
    * Remove autoslow data from given channel and DB.
    * @param channelId the channel the autoslow is in.

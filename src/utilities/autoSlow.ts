@@ -1,18 +1,23 @@
 import { AutoSlowModel } from "models/AutoSlow";
-import { TextChannel } from "discord.js";
+import type { AutoSlowSettings } from "types/mongodb";
 
-const BASE = 0.95;
+const WINDOW_SECONDS = 120;
+const CHECK_INTERVAL_SECONDS = 15;
+
+interface SlowModeChannel {
+  readonly rateLimitPerUser: number;
+  setRateLimitPerUser(seconds: number, reason: string): void;
+}
 
 export class AutoSlowUtility {
   minSlow: number = 0;
   maxSlow: number = 0;
-  targetMsgsPerSec: number = 0;
-  minChangeRate: number = 0;
-  minAbsoluteChange: number = 0;
+  minMsgsPerSec: number = 0;
+  maxMsgsPerSec: number = 0;
   enabled: boolean = false;
 
-  msgBalance: number = 0;
-  lastTime: number | null = null;
+  private readonly messagesBySecond = new Map<number, number>();
+  lastMeasuredRate: number = 0;
   lastSlowSet: number | null = null;
 
   private static _cache: Map<string, AutoSlowUtility> = new Map();
@@ -44,79 +49,53 @@ export class AutoSlowUtility {
     return AutoSlowUtility._cache.get(channelId) ?? null;
   }
 
-  setAutoSlowParams(
-    min: number,
-    max: number,
-    targetMsgsPerSec: number,
-    minChange: number,
-    minChangeRate: number,
-    enabled: boolean,
-  ): void {
-    this.minSlow = min;
-    this.maxSlow = max;
-    this.targetMsgsPerSec = targetMsgsPerSec;
-    this.minChangeRate = minChangeRate;
-    this.minAbsoluteChange = minChange;
-    this.enabled = enabled;
-  }
-
-  private _decay(deltaTime: number) {
-    return Math.pow(BASE, deltaTime);
-  }
-
-  private _expectedBalance(msgsPerSecond: number): number {
-    return msgsPerSecond / (1 - BASE);
-  }
-
-  private _messageBalance(): number {
-    if (this.lastTime === null) return 0;
-    const now = Date.now() / 1000;
-    return this.msgBalance * this._decay(now - this.lastTime);
+  setAutoSlowParams(settings: AutoSlowSettings): void {
+    this.minSlow = settings.min;
+    this.maxSlow = settings.max;
+    this.minMsgsPerSec = settings.targetMsgsPerSec;
+    this.maxMsgsPerSec = settings.maxMsgsPerSec;
+    this.enabled = settings.enabled;
+    if (!this.enabled) this.messagesBySecond.clear();
   }
 
   messageSent(): void {
-    const now = Date.now() / 1000;
-    if (this.lastTime === null) {
-      this.lastTime = now;
-      this.msgBalance = 1;
-      return;
+    if (!this.enabled) return;
+    const second = Math.floor(Date.now() / 1000);
+    const count = this.messagesBySecond.get(second) ?? 0;
+    this.messagesBySecond.set(second, count + 1);
+  }
+
+  private measureRate(now: number): number {
+    const end = Math.floor(now);
+    let messages = 0;
+    for (const [second, count] of this.messagesBySecond) {
+      if (second < end - WINDOW_SECONDS) this.messagesBySecond.delete(second);
+      else if (second < end) messages += count;
     }
-    this.msgBalance *= Math.pow(BASE, now - this.lastTime);
-    this.msgBalance += 1;
-    this.lastTime = now;
+    return messages / WINDOW_SECONDS;
   }
 
-  private getOptimalSlowMode(slowMode: number): number {
-    if (this.lastTime === null) return slowMode;
+  private getOptimalSlowMode(rate: number): number {
+    if (rate <= this.minMsgsPerSec) return this.minSlow;
+    if (rate >= this.maxMsgsPerSec) return this.maxSlow;
 
-    const targetBalance = this._expectedBalance(this.targetMsgsPerSec);
-    const currentBalance = this._messageBalance();
-    if (currentBalance === 0) return slowMode;
-
-    const optimal = (Math.max(slowMode, 1) * currentBalance) / targetBalance;
-    const upwardsChange = Math.max(this.minAbsoluteChange, slowMode * this.minChangeRate);
-    const downwardsChange = Math.max(
-      this.minAbsoluteChange,
-      slowMode / this.minChangeRate,
-    );
-
-    const min = Math.max(this.minSlow, slowMode - downwardsChange);
-    const max = Math.min(this.maxSlow, slowMode + upwardsChange);
-    return Math.min(Math.max(optimal, min), max);
+    const fraction =
+      (rate - this.minMsgsPerSec) / (this.maxMsgsPerSec - this.minMsgsPerSec);
+    return this.minSlow + fraction * (this.maxSlow - this.minSlow);
   }
 
-  setOptimalSlowMode(channel: TextChannel): void {
+  setOptimalSlowMode(channel: SlowModeChannel): void {
     if (!this.enabled) return;
 
     const now = Date.now() / 1000;
-    if (this.lastSlowSet !== null && now - this.lastSlowSet < 15) return;
+    if (this.lastSlowSet !== null && now - this.lastSlowSet < CHECK_INTERVAL_SECONDS)
+      return;
 
     this.lastSlowSet = now;
+    this.lastMeasuredRate = this.measureRate(now);
 
-    const oldSlow = channel.rateLimitPerUser;
-    const newSlow = Math.round(this.getOptimalSlowMode(oldSlow));
-
-    if (Math.abs(newSlow - oldSlow) < 0.1 || Number.isNaN(newSlow)) return;
+    const newSlow = Math.round(this.getOptimalSlowMode(this.lastMeasuredRate));
+    if (newSlow === channel.rateLimitPerUser || !Number.isFinite(newSlow)) return;
 
     channel.setRateLimitPerUser(newSlow, "Stabilizing Chat Flow");
   }
@@ -134,14 +113,7 @@ export class AutoSlowUtility {
     if (!autoSlowConfig) return null;
 
     const autoSlow = new AutoSlowUtility();
-    autoSlow.setAutoSlowParams(
-      autoSlowConfig.min,
-      autoSlowConfig.max,
-      autoSlowConfig.targetMsgsPerSec,
-      autoSlowConfig.minChange,
-      autoSlowConfig.minChangeRate,
-      autoSlowConfig.enabled,
-    );
+    autoSlow.setAutoSlowParams(autoSlowConfig);
 
     AutoSlowUtility.cache.set(channelId, autoSlow);
     return autoSlow;
