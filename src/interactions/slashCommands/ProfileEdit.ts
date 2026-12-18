@@ -7,7 +7,7 @@ import { Times } from "types/index";
 import XpManager from "lib/core/XpManager";
 
 
-const nature_level = 30
+const natureLevel = 30
 
 
 export default class ProfileCommand extends CustomApplicationCommand {
@@ -71,23 +71,23 @@ collector.on("collect", async (component: MessageComponentInteraction) => {
 
 
 
-  const selecteddesign = component.values[0];
-if (selecteddesign === "nature" && xpManager.level < nature_level) {
+  const selectedDesign = component.values[0];
+if (selectedDesign === "nature" && xpManager.level < natureLevel) {
   await component.reply({
     content: "You need level 30",
-    ephemeral: true,
+    flags: "Ephemeral",
   });
   return;
 }
 
   
 
-  xpModel.CardDesign = selecteddesign;
+  xpModel.cardDesign = selectedDesign;
   await xpModel.save();
 
   await component.reply({
-    content: `You selected: ${selecteddesign}`,
-    ephemeral: true,
+    content: `You selected: ${selectedDesign}`,
+    flags: "Ephemeral",
   });
 
 

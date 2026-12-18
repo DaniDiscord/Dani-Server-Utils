@@ -154,9 +154,7 @@ export default class XpCommand extends CustomApplicationCommand {
         const user = interaction.options.getUser("user") ?? interaction.user;
         const xpModel = await this.getOrCreateXpModel(interaction.guildId!, user.id);
         const xpManager = new XpManager(xpModel.expAmount);
-        const cardDesign = xpModel.CardDesign ?? "default";
-        console.log("CARD DESIGN FROM XP MODEL:", xpModel.CardDesign);
-        console.log("CARD DESIGN USED:", cardDesign);
+        const cardDesign = xpModel.cardDesign ?? "default";
 
         const rank =
           (await XpModel.countDocuments({

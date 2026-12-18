@@ -245,7 +245,7 @@ export interface IXp extends Document {
   userId: string;
   guildId: string;
   lastXpTimestamp?: number;
-  CardDesign?: string;
+  cardDesign: string;
 }
 
 export interface RawServerEventConfig {
