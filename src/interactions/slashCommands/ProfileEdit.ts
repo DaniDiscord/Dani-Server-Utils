@@ -53,7 +53,7 @@ async run(interaction: ChatInputCommandInteraction) {
 
 const message = await interaction.reply({
   content: "Choose your XP card design:",
-  ephemeral: true,
+  flags: "Ephemeral",
   components: [
     new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(selectMenu),
   ],
