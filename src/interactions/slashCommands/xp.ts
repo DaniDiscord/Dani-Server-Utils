@@ -154,6 +154,7 @@ export default class XpCommand extends CustomApplicationCommand {
         const user = interaction.options.getUser("user") ?? interaction.user;
         const xpModel = await this.getOrCreateXpModel(interaction.guildId!, user.id);
         const xpManager = new XpManager(xpModel.expAmount);
+        const cardDesign = xpModel.cardDesign ?? "default";
 
         const rank =
           (await XpModel.countDocuments({
@@ -169,6 +170,7 @@ export default class XpCommand extends CustomApplicationCommand {
           xp: xpManager.exp,
           xpNeeded: xpManager.exp + xpManager.next,
           rank,
+          cardDesign,
         });
 
         const attachment = new AttachmentBuilder(buf, { name: "xp_card.png" });
