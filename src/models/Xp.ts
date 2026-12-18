@@ -8,7 +8,7 @@ const XpSchema = new Schema<IXp>({
   messageCount: { type: Number, default: 0 },
   expAmount: { type: Number, default: 0 },
   lastXpTimestamp: Number,
-  CardDesign: { type: String, default: "default" },
+  cardDesign: { type: String, default: "default" },
 });
 
 XpSchema.index({ guildId: 1, userId: 1 }, { unique: true });
